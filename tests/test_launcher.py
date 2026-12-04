@@ -8,6 +8,7 @@ therefore without the model packages — serving the port all day.
 
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import types
@@ -159,3 +160,56 @@ def test_start_translator_reports_ready_while_its_child_runs(monkeypatch):
     assert server.waited
     assert len(opened) == 1
     assert opened[0].startswith(f'http://127.0.0.1:{launch.PORT}/?launched=')
+
+
+def write_role_sets(path, roles):
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            'CREATE TABLE remote_role_entries '
+            '(role TEXT PRIMARY KEY, entries TEXT NOT NULL)'
+        )
+        conn.executemany(
+            'INSERT INTO remote_role_entries (role, entries) VALUES (?, ?)',
+            [(role, json.dumps(names)) for role, names in roles.items()],
+        )
+
+
+def test_a_role_covered_by_remote_entries_skips_the_local_pull_prompt(
+    tmp_path, monkeypatch,
+):
+    db = tmp_path / 'translations.db'
+    write_role_sets(db, {
+        role: ['fake-entry']
+        for role in ('translation', 'glossary-prep', 'refinement', 'verifier', 'judge')
+    })
+    monkeypatch.setattr(launch, 'DB_PATH', db)
+    monkeypatch.setattr(launch, 'local_models', lambda ollama: [])
+    asked = []
+    monkeypatch.setattr(launch, 'ask', lambda question: asked.append(question) or True)
+    pulled = []
+    monkeypatch.setattr(
+        launch, 'run',
+        lambda command, **kwargs: pulled.append(command) or types.SimpleNamespace(returncode=0),
+    )
+
+    launch.ensure_pipeline_models('ollama')
+
+    assert asked == []
+    assert pulled == []
+
+
+def test_only_a_role_still_local_asks_for_its_model(tmp_path, monkeypatch):
+    db = tmp_path / 'translations.db'
+    write_role_sets(db, {'translation': ['fake-entry']})
+    monkeypatch.setattr(launch, 'DB_PATH', db)
+    monkeypatch.setattr(launch, 'local_models', lambda ollama: [])
+    monkeypatch.setattr(launch, 'ask', lambda question: True)
+    pulled = []
+    monkeypatch.setattr(
+        launch, 'run',
+        lambda command, **kwargs: pulled.append(command) or types.SimpleNamespace(returncode=0),
+    )
+
+    launch.ensure_pipeline_models('ollama')
+
+    assert pulled == [['ollama', 'pull', launch.MINIMUM_JUDGE_MODEL]]

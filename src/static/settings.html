@@ -29,6 +29,9 @@
         .footer-note { margin-top:52px; padding-top:22px; border-top:1px solid var(--line); color:var(--faint); font-size:.70rem; line-height:1.6; }.footer-note strong { display:block; margin-bottom:10px; color:inherit; font-weight:400; }.footer-note p + p { margin-top:0; }.footer-note a { color:var(--muted); text-decoration:none; }.footer-note a:hover { text-decoration:underline; }
         .neural-list { margin-top:18px; border-top:1px solid var(--line); }.neural-row { display:flex; flex-direction:column; gap:5px; padding:15px 0; border-bottom:1px solid var(--line); }.neural-row:last-child { border-bottom:none; }.neural-name { font-size:.92rem; font-weight:700; }.neural-role { margin-top:4px; color:var(--muted); font-size:.8rem; line-height:1.45; }.neural-role code { padding:1px 5px; border-radius:4px; background:var(--soft); font-size:.95em; }.neural-role a { color:var(--accent); text-decoration:none; }.neural-role a:hover { text-decoration:underline; }.neural-kind { order:-1; color:var(--faint); font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
         .settings-columns { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:22px; align-items:start; }.settings-columns .card { min-width:0; }.settings-stack { min-width:0; }.settings-stack .card + .card { margin-top:22px; }.frontier-model { margin-top:8px; color:var(--ink); font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace; font-size:.8rem; }.key-availability { margin-top:7px; color:var(--accent); font-size:.78rem; line-height:1.5; }
+        .remote-line { display:flex; align-items:center; gap:8px; margin-top:9px; }
+        .remote-line label { flex:none; color:var(--faint); font-size:.7rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+        .remote-line input { flex:1; min-width:0; width:auto; margin-top:0; padding:6px 8px; border:1px solid var(--line); border-radius:5px; background:var(--paper); color:var(--ink); font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace; font-size:.78rem; }
         @media (max-width:980px) { .settings-columns { grid-template-columns:1fr; } }
         @media (max-width:1180px) { .container { padding:0 16px 32px; } }
         @media (max-width:640px) { .app-topbar { align-items:flex-start; flex-direction:column; gap:12px; }.local-status { flex-wrap:wrap; }.card { padding:20px; } }
@@ -56,13 +59,15 @@
             <section class="card">
                 <p>Tolmach loads these lists automatically from your local Ollama server.<br>To add a model, pull it in <a href="https://ollama.com" target="_blank" rel="noopener noreferrer">Ollama</a> and reload this page; Tolmach will add it to the lists. A separate model choice is saved for each role.</p>
                 <p>A stack that personally produced good results for the author: Glossary preparation <code>gemma4:31b-cloud</code> (32.7B), Translation <code>translategemma:27b</code> (27.4B), Refinement <code>gemma4:31b-cloud</code> (32.7B), Verifier and Judge <code>mistral-large-4:cloud</code> (cloud open-source models).</p>
-                <div class="form-group"><label class="role-heading" for="generalInstructModel">Glossary preparation</label><select id="generalInstructModel" disabled><option>Loading models…</option></select><p class="hint">Runs during Prepare: reads the source and builds the proposed glossary. Choose a small, fast general instruct model because Prepare makes many short calls. If only one general instruct model is installed, or your computer cannot run several models, you may reuse it for Refinement and Judge; separate models make later checks more independent. A weak choice creates more missing or incorrect suggestions, so you spend more time reviewing before Start.</p></div>
-                <div class="form-group"><label class="role-heading" for="translationModel">Translation</label><select id="translationModel" disabled><option>Loading models…</option></select><p class="hint" id="translationHint">Runs during the Start stage and produces the first draft — the single biggest factor in the final result. TranslateGemma is built only for translation and has its own native prompt format, which Tolmach uses here; do not select it for any other role. TranslateGemma comes in 4B, 12B, and 27B: for book translation, choose 12B or 27B and avoid the smallest 4B. Other model families — even those specialised for translation — may require code changes to support their prompt templates. If you use a general model instead, choose a different model for Judge.</p></div>
-                <div class="form-group"><label class="role-heading" for="refinementModel">Refinement</label><select id="refinementModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Continue stage after the first draft and rewrites it. Its accepted edits become the final text, so choose a capable general instruct model with strong editing and instruction-following ability. It may share the general instruct model used for Glossary preparation and Judge when hardware or installed-model limits require reuse, but Verifier must still be different. A weak choice either changes too little or replaces good wording with worse text.</p></div>
-                <div class="form-group"><label class="role-heading" for="verifierModel">Verifier</label><select id="verifierModel" disabled><option>Loading models…</option></select><p class="hint" id="verifierHint">Runs during the Verify stage after Refinement and accepts or rejects every proposed edit before it is kept. Choose a model different from Refinement, ideally with more parameters than the Refinement model. A weak or self-reviewing verifier may follow A/B position instead of the source; Tolmach detects that pattern and retries once without ordered versions.</p></div>
+                <p><strong>Remote set</strong> is optional. List entry names from <code>.env</code> in failover order, separated by commas. The first healthy entry answers; an empty set keeps the local model. These choices are saved on the server and override any browser setting.</p>
+                <div class="form-group"><label class="role-heading" for="generalInstructModel">Glossary preparation</label><select id="generalInstructModel" disabled><option>Loading models…</option></select><p class="hint">Runs during Prepare: reads the source and builds the proposed glossary. Choose a small, fast general instruct model because Prepare makes many short calls. If only one general instruct model is installed, or your computer cannot run several models, you may reuse it for Refinement and Judge; separate models make later checks more independent. A weak choice creates more missing or incorrect suggestions, so you spend more time reviewing before Start.</p><div class="remote-line"><label for="generalInstructRemote">Remote set</label><input id="generalInstructRemote" data-role="glossary-prep" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
+                <div class="form-group"><label class="role-heading" for="translationModel">Translation</label><select id="translationModel" disabled><option>Loading models…</option></select><p class="hint" id="translationHint">Runs during the Start stage and produces the first draft — the single biggest factor in the final result. TranslateGemma is built only for translation and has its own native prompt format, which Tolmach uses here; do not select it for any other role. TranslateGemma comes in 4B, 12B, and 27B: for book translation, choose 12B or 27B and avoid the smallest 4B. Other model families — even those specialised for translation — may require code changes to support their prompt templates. If you use a general model instead, choose a different model for Judge.</p><div class="remote-line"><label for="translationRemote">Remote set</label><input id="translationRemote" data-role="translation" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
+                <div class="form-group"><label class="role-heading" for="refinementModel">Refinement</label><select id="refinementModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Continue stage after the first draft and rewrites it. Its accepted edits become the final text, so choose a capable general instruct model with strong editing and instruction-following ability. It may share the general instruct model used for Glossary preparation and Judge when hardware or installed-model limits require reuse, but Verifier must still be different. A weak choice either changes too little or replaces good wording with worse text.</p><div class="remote-line"><label for="refinementRemote">Remote set</label><input id="refinementRemote" data-role="refinement" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
+                <div class="form-group"><label class="role-heading" for="verifierModel">Verifier</label><select id="verifierModel" disabled><option>Loading models…</option></select><p class="hint" id="verifierHint">Runs during the Verify stage after Refinement and accepts or rejects every proposed edit before it is kept. Choose a model different from Refinement, ideally with more parameters than the Refinement model. A weak or self-reviewing verifier may follow A/B position instead of the source; Tolmach detects that pattern and retries once without ordered versions.</p><div class="remote-line"><label for="verifierRemote">Remote set</label><input id="verifierRemote" data-role="verifier" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
                 <div class="form-group"><label class="role-heading" for="refinementMode">Refinement mode</label><select id="refinementMode"><option value="auto">Apply verified fixes automatically</option><option value="manual">Suggest only — I apply every fix myself</option><option value="skip">Skip refinement — the draft is final</option></select><p class="hint">What Continue does with the draft. <em>Apply verified fixes automatically</em> patches the errors Refinement reports and Verifier accepts. <em>Suggest only</em> still runs Refinement, but writes nothing into the text: every proposed fix waits in Review for you to apply, and Verifier is not used. <em>Skip refinement</em> calls no model and keeps the draft as the final text — the fastest option. Saved as soon as you change it.</p></div>
-                <div class="form-group"><label class="role-heading" for="judgeModel">Judge</label><select id="judgeModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Quality Check stage after the final translation is ready. It produces LLM scores and backtranslation diagnostics but does not edit the translation. Choose a capable general instruct model different from the Translation model, and never TranslateGemma because it is translation-only and uses its native translation prompt. It may share the general instruct model used for Glossary preparation or Refinement if necessary, as long as it remains different from Translation. A weak or near-identical Judge can miss errors and make the quality report unreliable.</p></div>
+                <div class="form-group"><label class="role-heading" for="judgeModel">Judge</label><select id="judgeModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Quality Check stage after the final translation is ready. It produces LLM scores and backtranslation diagnostics but does not edit the translation. Choose a capable general instruct model different from the Translation model, and never TranslateGemma because it is translation-only and uses its native translation prompt. It may share the general instruct model used for Glossary preparation or Refinement if necessary, as long as it remains different from Translation. A weak or near-identical Judge can miss errors and make the quality report unreliable.</p><div class="remote-line"><label for="judgeRemote">Remote set</label><input id="judgeRemote" data-role="judge" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
                 <div class="actions"><button type="button" class="save-action" id="saveSettings" disabled>Save setup</button><span class="saved" id="saveStatus" aria-live="polite"></span></div>
+                <datalist id="remoteEntryNames"></datalist>
             </section>
             <div class="settings-stack">
             <section class="card">
@@ -130,6 +135,35 @@
         const frontierKeyAvailability = document.getElementById('frontierKeyAvailability');
         const saveFrontier = document.getElementById('saveFrontier');
         const frontierSaveStatus = document.getElementById('frontierSaveStatus');
+        const remoteInputs = [...document.querySelectorAll('[data-role]')];
+        const remoteEntryNames = document.getElementById('remoteEntryNames');
+        let modelsReady = false;
+        let remoteReady = false;
+        function updateSaveState() { save.disabled = !(modelsReady || remoteReady); }
+        const parseRemote = value => [...new Set(value.split(',').map(name => name.trim()).filter(Boolean))];
+        async function loadRemoteSettings() {
+            try {
+                const response = await fetch('/remote-settings', { cache: 'no-store' });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                const entries = Array.isArray(data.entries) ? data.entries : [];
+                const roles = data.roles || {};
+                remoteEntryNames.replaceChildren(...entries.map(name => {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    return option;
+                }));
+                remoteInputs.forEach(input => {
+                    const names = Array.isArray(roles[input.dataset.role]) ? roles[input.dataset.role] : [];
+                    input.value = names.join(', ');
+                });
+                remoteReady = true;
+                updateSaveState();
+            } catch (error) {
+                status.textContent = `Could not load remote entries: ${error.message}`;
+                updateSaveState();
+            }
+        }
         let frontierProviders = [];
         let previousFrontierProvider = '';
         // The parameter count comes from Ollama. It is shown because the
@@ -174,12 +208,45 @@
                 verifierModel.value = instructModels.some(m => m.name === savedVerifier) ? savedVerifier : judgeModel.value;
                 translationModel.disabled = false;
                 [refinementModel, verifierModel, generalInstructModel, judgeModel].forEach(select => select.disabled = !instructModels.length);
-                save.disabled = !instructModels.length; updateTranslationHint(); updateVerifierHint();
+                modelsReady = true; updateSaveState(); updateTranslationHint(); updateVerifierHint();
             } catch (error) {
+                modelsReady = false; updateSaveState();
                 [translationModel, refinementModel, verifierModel, generalInstructModel, judgeModel].forEach(select => select.innerHTML = `<option>Could not load models: ${error.message}</option>`); status.textContent = 'Start Ollama, then reload this page.';
             }
         }
-        save.addEventListener('click', () => { localStorage.setItem('translationModel', translationModel.value); localStorage.setItem('refinementModel', refinementModel.value); localStorage.setItem('verifierModel', verifierModel.value); localStorage.removeItem('entityModel'); localStorage.setItem('generalInstructModel', generalInstructModel.value); localStorage.setItem('judgeModel', judgeModel.value); status.textContent = 'Saved. Return to the app when ready.'; });
+        save.addEventListener('click', async () => {
+            if (modelsReady) {
+                localStorage.setItem('translationModel', translationModel.value);
+                localStorage.setItem('refinementModel', refinementModel.value);
+                localStorage.setItem('verifierModel', verifierModel.value);
+                localStorage.removeItem('entityModel');
+                localStorage.setItem('generalInstructModel', generalInstructModel.value);
+                localStorage.setItem('judgeModel', judgeModel.value);
+            }
+            if (!remoteReady) {
+                status.textContent = 'Local model choices saved. Remote entries could not be loaded.';
+                return;
+            }
+            const roles = {};
+            remoteInputs.forEach(input => {
+                roles[input.dataset.role] = parseRemote(input.value);
+            });
+            save.disabled = true;
+            try {
+                const response = await fetch('/remote-settings', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ roles }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                status.textContent = 'Saved. Return to the app when ready.';
+            } catch (error) {
+                status.textContent = `Could not save remote entries: ${error.message}`;
+            } finally {
+                updateSaveState();
+            }
+        });
         const frontierKeyName = provider => `frontierApiKey:${provider}`;
         const frontierModelName = provider => `frontierModel:${provider}`;
         function loadFrontierProviderDetails() {
@@ -254,6 +321,7 @@
         themeToggle.addEventListener('click', () => { const dark = !document.documentElement.classList.contains('theme-dark'); document.documentElement.classList.toggle('theme-dark', dark); localStorage.setItem('theme', dark ? 'dark' : 'light'); describeThemeToggle(); });
         describeThemeToggle();
         loadModels();
+        loadRemoteSettings();
         loadFrontierProviders();
     </script>
 </body>

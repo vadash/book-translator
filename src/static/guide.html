@@ -157,6 +157,7 @@
                             <li>
                                 <div class="step-title">Configure models in <a href="/settings.html">Settings</a></div>
                                 <p>Assign the five local Ollama roles: Glossary preparation, Translation, Refinement, Verifier, and Judge. Use TranslateGemma only for Translation. Verifier should differ from Refinement; Judge should differ from Translation. A stack that personally produced good results for the author: Glossary preparation <code>gemma4:31b-cloud</code> (32.7B), Translation <code>translategemma:27b</code> (27.4B), Refinement <code>gemma4:31b-cloud</code> (32.7B), Verifier and Judge <code>mistral-large-4:cloud</code> (cloud open-source models).</p>
+                                <p>To send a role to a remote OpenAI-compatible endpoint, add entries to <code>.env</code> and list their names in that role's <strong>Remote set</strong>, in failover order. The first healthy entry answers. Leave the set empty to keep the local model. The mapping is saved on the server, so it wins over any browser setting.</p>
                             </li>
                             <li>
                                 <div class="step-title">Upload the source — <code>→ 1 UPLOAD</code></div>
@@ -170,7 +171,7 @@
                             </li>
                             <li>
                                 <div class="step-title">Verify glossary renderings — optional</div>
-                                <p>Configure Glossary API in Settings, then press <strong>Verify automatically</strong>. The selected provider checks the glossary with web search. Review the proposed changes and choose <strong>Apply verified glossary</strong> or <strong>Keep original</strong>. Nothing is applied silently.</p>
+                                <p>Configure Glossary API in Settings, then press <strong>Verify automatically</strong>. The selected provider checks the glossary with web search. Paste a key for this browser tab, or set the provider's key in the server environment (<code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, or <code>GOOGLE_API_KEY</code>). Review the proposed changes and choose <strong>Apply verified glossary</strong> or <strong>Keep original</strong>. Nothing is applied silently.</p>
                             </li>
                             <li>
                                 <div class="step-title">Create the draft — <code>→ 2 START</code></div>

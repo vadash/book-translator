@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import os
 import re
-import stat
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -40,13 +38,6 @@ PROVIDERS: Dict[str, Dict[str, str]] = {
 }
 
 FRONTIER_READ_TIMEOUT = 600
-LOCAL_ENV_FILE = Path(__file__).resolve().parents[1] / '.env.local'
-LOCAL_ENV_NAMES = {
-    'OPENAI_API_KEY',
-    'ANTHROPIC_API_KEY',
-    'GEMINI_API_KEY',
-    'GOOGLE_API_KEY',
-}
 VALID_MODES = {'exact', 'inflectable', 'preferred'}
 MODEL_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$')
 def parse_output_line(line: str) -> Optional[Tuple[str, str, str]]:
@@ -73,52 +64,6 @@ class FrontierGlossaryError(RuntimeError):
         self.status_code = status_code
 
 
-def _local_env_values() -> Dict[str, str]:
-    """Read only supported keys from the ignored, owner-only local env file."""
-    if not LOCAL_ENV_FILE.exists():
-        return {}
-    if LOCAL_ENV_FILE.is_symlink():
-        raise FrontierGlossaryError(
-            '.env.local must be a regular file, not a symbolic link',
-            400,
-        )
-    if os.name != 'nt':
-        file_mode = stat.S_IMODE(LOCAL_ENV_FILE.stat().st_mode)
-        if file_mode & 0o077:
-            raise FrontierGlossaryError(
-                '.env.local permissions are too open; run chmod 600 .env.local',
-                400,
-            )
-
-    values: Dict[str, str] = {}
-    try:
-        lines = LOCAL_ENV_FILE.read_text(encoding='utf-8').splitlines()
-    except OSError as exc:
-        raise FrontierGlossaryError(
-            '.env.local could not be read safely',
-            400,
-        ) from exc
-
-    for raw_line in lines:
-        line = raw_line.strip()
-        if not line or line.startswith('#') or '=' not in line:
-            continue
-        name, value = line.split('=', 1)
-        name = name.strip()
-        if name not in LOCAL_ENV_NAMES:
-            continue
-        value = value.strip()
-        if (
-            len(value) >= 2
-            and value[0] == value[-1]
-            and value[0] in {'"', "'"}
-        ):
-            value = value[1:-1]
-        if value:
-            values[name] = value
-    return values
-
-
 @dataclass(frozen=True)
 class FrontierResult:
     glossary: str
@@ -131,10 +76,6 @@ class FrontierResult:
 
 def provider_catalog() -> List[Dict[str, Any]]:
     """Public provider metadata, with secret availability but never values."""
-    try:
-        local_values = _local_env_values()
-    except FrontierGlossaryError:
-        local_values = {}
     catalog = []
     for provider, details in PROVIDERS.items():
         env_names = [details['env_key']]
@@ -145,8 +86,7 @@ def provider_catalog() -> List[Dict[str, Any]]:
             'label': details['label'],
             'model': details['model'],
             'environment_key_available': any(
-                bool(os.environ.get(name, '').strip() or local_values.get(name))
-                for name in env_names
+                bool(os.environ.get(name, '').strip()) for name in env_names
             ),
         })
     return catalog
@@ -158,12 +98,11 @@ def _api_key(provider: str, submitted_key: Optional[str]) -> str:
     if isinstance(submitted_key, str) and submitted_key.strip():
         return submitted_key.strip()
 
-    local_values = _local_env_values()
     env_names = [PROVIDERS[provider]['env_key']]
     if provider == 'google':
         env_names.append('GOOGLE_API_KEY')
     for name in env_names:
-        value = os.environ.get(name, '').strip() or local_values.get(name, '')
+        value = os.environ.get(name, '').strip()
         if value:
             return value
     raise FrontierGlossaryError(

@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import pytest
 
@@ -266,36 +267,50 @@ def test_environment_key_availability_never_exposes_the_secret(monkeypatch):
     assert 'super-secret-value' not in repr(catalog)
 
 
-def test_owner_only_local_env_key_is_available_without_exposing_it(
-    monkeypatch, tmp_path,
+def test_environment_key_authorizes_a_frontier_call(monkeypatch):
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    monkeypatch.setenv('OPENAI_API_KEY', 'fake-env-key')
+    client = FakeClient([FakeResponse({
+        'output': [
+            {'type': 'web_search_call', 'id': 'ws_1'},
+            {
+                'type': 'message',
+                'content': [{'type': 'output_text', 'text': CORRECTED}],
+            },
+        ],
+    })])
+
+    frontier.verify_glossary('openai', 'PROMPT', ORIGINAL, client=client)
+
+    assert client.calls[0][1]['headers']['Authorization'] == 'Bearer fake-env-key'
+
+
+@pytest.fixture
+def abandoned_local_env():
+    """A key file beside the project, shaped like the removed .env.local."""
+    path = Path(frontier.__file__).resolve().parents[1] / '.env.local'
+    if path.exists():
+        pytest.skip('a real .env.local exists in this checkout')
+    path.write_text('OPENAI_API_KEY=fake-local-key\n', encoding='utf-8')
+    if os.name != 'nt':
+        path.chmod(0o600)
+    try:
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_a_local_env_file_no_longer_supplies_frontier_keys(
+    abandoned_local_env, monkeypatch,
 ):
-    env_file = tmp_path / '.env.local'
-    env_file.write_text('OPENAI_API_KEY=local-secret-value\n', encoding='utf-8')
-    env_file.chmod(0o600)
-    monkeypatch.setattr(frontier, 'LOCAL_ENV_FILE', env_file)
     monkeypatch.delenv('OPENAI_API_KEY', raising=False)
 
     catalog = frontier.provider_catalog()
 
     openai = next(item for item in catalog if item['id'] == 'openai')
-    assert openai['environment_key_available'] is True
-    assert frontier._api_key('openai', None) == 'local-secret-value'
-    assert 'local-secret-value' not in repr(catalog)
-
-
-@pytest.mark.skipif(
-    os.name == 'nt',
-    reason='Windows does not expose POSIX owner-only permission bits',
-)
-def test_local_env_with_open_permissions_is_rejected(monkeypatch, tmp_path):
-    env_file = tmp_path / '.env.local'
-    env_file.write_text('OPENAI_API_KEY=local-secret-value\n', encoding='utf-8')
-    env_file.chmod(0o644)
-    monkeypatch.setattr(frontier, 'LOCAL_ENV_FILE', env_file)
-    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
-
+    assert openai['environment_key_available'] is False
     with pytest.raises(
         frontier.FrontierGlossaryError,
-        match=r'permissions are too open',
+        match='API key in Settings first',
     ):
-        frontier._api_key('openai', None)
+        frontier.verify_glossary('openai', 'PROMPT', ORIGINAL, client=FakeClient([]))

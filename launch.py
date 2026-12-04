@@ -14,6 +14,7 @@ import platform
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -38,6 +39,7 @@ IS_WINDOWS = platform.system() == "Windows"
 PYTHON = VENV_DIR / ("Scripts/python.exe" if IS_WINDOWS else "bin/python")
 OLLAMA_API = "http://127.0.0.1:11434/api/tags"
 PORT = int(os.environ.get("PORT", "5001"))
+DB_PATH = PROJECT_DIR / "translations.db"
 # The smallest supported quality setup has two independent model roles:
 # TranslateGemma for the first pass, and a general instruct model to reason
 # about names, refine, verify edits, and judge.  Never use TranslateGemma as
@@ -164,19 +166,58 @@ def local_models(ollama: str) -> list[str]:
     return models
 
 
+def remote_covered_roles(db_path: Path | None = None) -> set[str]:
+    """Roles whose non-empty entry set runs remotely, read before the server starts.
+
+    The Settings page writes this table through the server. The launcher runs
+    first, so it reads the table directly instead of starting the API to ask.
+    """
+    path = db_path or DB_PATH
+    if not path.exists():
+        return set()
+    with sqlite3.connect(path) as conn:
+        try:
+            rows = conn.execute(
+                "SELECT role, entries FROM remote_role_entries"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return set()
+    covered = set()
+    for role, raw in rows:
+        try:
+            names = json.loads(raw or "[]")
+        except ValueError:
+            continue
+        if isinstance(names, list) and names:
+            covered.add(role)
+    return covered
+
+
 def ensure_pipeline_models(ollama: str) -> None:
+    covered = remote_covered_roles()
+    translation_local = "translation" not in covered
+    reasoning_local = any(
+        role not in covered
+        for role in ("glossary-prep", "refinement", "verifier", "judge")
+    )
+    if not translation_local and not reasoning_local:
+        log("✓", "Remote entries cover every pipeline role; no local models required")
+        return
+
     models = local_models(ollama)
     translation_model = next((model for model in models if "translategemma" in model.lower()), None)
     judge_model = next((model for model in models if "translategemma" not in model.lower()), None)
     missing: list[tuple[str, str]] = []
-    if translation_model:
-        log("✓", f"Translation model present: {translation_model}")
-    else:
-        missing.append(("translation", MINIMUM_TRANSLATION_MODEL))
-    if judge_model:
-        log("✓", f"Independent judge model present: {judge_model}")
-    else:
-        missing.append(("independent judge", MINIMUM_JUDGE_MODEL))
+    if translation_local:
+        if translation_model:
+            log("✓", f"Translation model present: {translation_model}")
+        else:
+            missing.append(("translation", MINIMUM_TRANSLATION_MODEL))
+    if reasoning_local:
+        if judge_model:
+            log("✓", f"Independent judge model present: {judge_model}")
+        else:
+            missing.append(("instruct", MINIMUM_JUDGE_MODEL))
 
     if not missing:
         log("✓", f"{len(models)} local model(s) available")
@@ -184,9 +225,9 @@ def ensure_pipeline_models(ollama: str) -> None:
 
     labels = ", ".join(f"{role}: {model}" for role, model in missing)
     log("!", f"Missing required model role(s): {labels}")
-    log("·", "The minimum pipeline is TranslateGemma + a separate instruct judge.")
+    log("·", "Every role needs either a local model or a remote entry in Settings.")
     if not ask("Download the missing model(s) now? These are large downloads"):
-        fail("The pipeline requires a TranslateGemma translation model and a separate local judge model.")
+        fail("The pipeline requires a local model for every role not covered by a remote entry.")
     for role, model in missing:
         log("·", f"Downloading {role} model: {model}")
         result = run([ollama, "pull", model], cwd=PROJECT_DIR)

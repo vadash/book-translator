@@ -39,7 +39,7 @@ No Git? Download the ZIP, unpack it, and double-click the launcher for your syst
   <a href="https://github.com/KazKozDev/book-translator/archive/refs/heads/main.zip"><img src="assets/badges/linux.png" alt="Download ZIP for Linux" height="36"></a>
 </p>
 
-The launcher creates a virtual environment, installs dependencies, checks Ollama and models, starts Tolmach at `http://localhost:5001`, and opens your browser. Then pick a model per role in **Settings** and follow the numbered buttons.
+The launcher creates a virtual environment, installs dependencies, checks Ollama and the local models still needed, starts Tolmach at `http://localhost:5001`, and opens your browser. Then pick a model per role in **Settings** and follow the numbered buttons.
 
 ## Chat translators break books
 
@@ -140,7 +140,7 @@ Any of 11 languages as source or target: English, Russian, Spanish, French, Germ
 ## What you need
 
 - **Ollama** on the same computer, Python 3.10+ (installed via `uv` if missing), and enough memory and disk for your models
-- **Minimum models:** `translategemma:12b` for translation plus `gemma4:31b` for the other roles
+- **Minimum models:** `translategemma:12b` for translation plus `gemma4:31b` for the other roles. A role covered by a remote entry in Settings needs no local model, so the launcher skips its download prompt.
 - **Author's stack** (cloud open-source models): Glossary and Refinement `gemma4:31b-cloud`, Translation `translategemma:27b`, Verifier and Judge `mistral-large-4:cloud`
 
 ## Honest expectations
@@ -189,8 +189,15 @@ Key files: `launch.py`, `src/translator.py`, `src/terminology.py`, `src/quality_
 | Judge | Different from Translation | Optional diagnostics |
 | Chunk size | `1200` characters | Paragraphs first, then sentences |
 | Genre | Auto | Fiction, Technical, Academic, Business, Poetry |
-| Glossary verification | Off | Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` |
+| Remote entries | None | Optional `.env` JSONL entries, mapped per role in Settings |
+| Glossary verification | Off | Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `GOOGLE_API_KEY` in the environment |
 | COMET-Kiwi | Off | Set `HF_TOKEN` after gated-model access |
+
+**Remote entries.** Each non-empty line in `.env` is one OpenAI-compatible chat entry. Copy `.env.example` and replace the fake values. Every role can use its local Ollama model or list entry names in **Settings > Remote set**, in failover order. The first healthy entry answers; an empty set keeps the role local. An entry that answers HTTP 401 or 403 is retired for the rest of that run. Names are safe to show; keys are never written to the database or logs.
+
+```text
+{"name":"fake-entry","type":"openai","url":"https://api.example.com/v1/chat/completions","key":"fake-api-key","model":"fake-model","max_input_tokens":128000,"max_output_tokens":4096,"temperature":0.2,"chat_template_kwargs":{"enable_thinking":false}}
+```
 
 </details>
 
