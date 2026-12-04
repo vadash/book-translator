@@ -227,12 +227,15 @@ def ensure_pipeline_models(ollama: str) -> None:
     log("!", f"Missing required model role(s): {labels}")
     log("·", "Every role needs either a local model or a remote entry in Settings.")
     if not ask("Download the missing model(s) now? These are large downloads"):
-        fail("The pipeline requires a local model for every role not covered by a remote entry.")
+        log("!", f"Continuing without: {labels}.")
+        log("·", "Cover each role with a remote entry in Settings, or pull later with 'ollama pull <model>'.")
+        return
     for role, model in missing:
         log("·", f"Downloading {role} model: {model}")
         result = run([ollama, "pull", model], cwd=PROJECT_DIR)
         if result.returncode:
-            fail(f"Could not download {model}. Check network and disk space.")
+            log("!", f"Skipping {model}: the pull did not finish. Re-run the launcher or pull it by hand later.")
+            continue
         log("✓", f"Ready: {model}")
 
 

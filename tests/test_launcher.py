@@ -213,3 +213,30 @@ def test_only_a_role_still_local_asks_for_its_model(tmp_path, monkeypatch):
     launch.ensure_pipeline_models('ollama')
 
     assert pulled == [['ollama', 'pull', launch.MINIMUM_JUDGE_MODEL]]
+
+
+def test_declining_the_pull_continues_without_downloading(tmp_path, monkeypatch):
+    monkeypatch.setattr(launch, 'DB_PATH', tmp_path / 'translations.db')
+    monkeypatch.setattr(launch, 'local_models', lambda ollama: ['bge-m3:latest'])
+    monkeypatch.setattr(launch, 'ask', lambda question: False)
+    pulled = []
+    monkeypatch.setattr(
+        launch, 'run',
+        lambda command, **kwargs: pulled.append(command) or types.SimpleNamespace(returncode=0),
+    )
+
+    launch.ensure_pipeline_models('ollama')
+
+    assert pulled == []
+
+
+def test_an_interrupted_pull_continues_with_a_warning(tmp_path, monkeypatch):
+    monkeypatch.setattr(launch, 'DB_PATH', tmp_path / 'translations.db')
+    monkeypatch.setattr(launch, 'local_models', lambda ollama: [])
+    monkeypatch.setattr(launch, 'ask', lambda question: True)
+    monkeypatch.setattr(
+        launch, 'run',
+        lambda command, **kwargs: types.SimpleNamespace(returncode=1),
+    )
+
+    launch.ensure_pipeline_models('ollama')
