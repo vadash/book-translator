@@ -3922,6 +3922,7 @@ def check_ollama():
         'source_preview', 'get_workspace_glossary', 'save_workspace_glossary',
         'list_shared_glossaries', 'get_shared_glossary', 'delete_shared_glossary',
         'get_glossary_verification_prompt', 'get_frontier_providers',
+        'remote_settings',
         'verify_glossary_with_frontier',
         'decide_review_chunk_with_frontier',
         'decide_all_review_chunks_with_frontier',
@@ -4057,6 +4058,46 @@ def get_frontier_providers():
     response = jsonify({'providers': provider_catalog()})
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@app.route('/remote-settings', methods=['GET', 'PUT'])
+def remote_settings():
+    """Read or replace which remote entries each role may use, in order.
+
+    Only entry names cross this boundary; URLs, models and keys stay in .env.
+    """
+    entries = remote_entries.entries()
+    if request.method == 'GET':
+        return jsonify({
+            'entries': list(entries),
+            'roles': {
+                role: remote_entries.role_set(DB_PATH, role)
+                for role in remote_entries.ROLES
+            },
+        })
+
+    data = request.get_json(silent=True)
+    requested = data.get('roles') if isinstance(data, dict) else None
+    if not isinstance(requested, dict):
+        return jsonify({'error': 'Expected a roles object'}), 400
+    for role, names in requested.items():
+        if role not in remote_entries.ROLES:
+            return jsonify({'error': f'Unknown role {role!r}'}), 400
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            return jsonify({'error': f'Entries for {role} must be a list of names'}), 400
+        if len(set(names)) != len(names):
+            return jsonify({'error': f'Entries for {role} repeat a name'}), 400
+        unknown = [name for name in names if name not in entries]
+        if unknown:
+            return jsonify({'error': f'Unknown entry {unknown[0]!r}'}), 400
+    for role, names in requested.items():
+        remote_entries.set_role_set(DB_PATH, role, names)
+    return jsonify({
+        'roles': {
+            role: remote_entries.role_set(DB_PATH, role)
+            for role in remote_entries.ROLES
+        },
+    })
 
 
 @app.route('/verify-glossary-frontier', methods=['POST'])
