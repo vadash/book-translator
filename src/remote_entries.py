@@ -226,7 +226,7 @@ def chat(
             failures.append(f'{name}: HTTP {status}')
             continue
         if not 200 <= status < 300:
-            failures.append(f'{name}: HTTP {status}')
+            failures.append(f'{name}: HTTP {status} {response.text[:200].strip()}'.rstrip())
             continue
         try:
             data = response.json()
@@ -247,11 +247,15 @@ def chat(
 
 
 def _payload(entry: Entry, messages: List[Dict]) -> Dict:
-    thinking = entry.chat_template_kwargs.get('enable_thinking')
-    return {
+    # 'think' is Ollama's switch, not an OpenAI field: strict endpoints
+    # (NVIDIA's router among them) answer 400 to unknown parameters, so it
+    # goes out only when the entry explicitly enables thinking.
+    payload = {
         'model': entry.model,
         'messages': messages,
         'temperature': entry.temperature,
         'max_tokens': entry.max_output_tokens,
-        'think': bool(thinking),
     }
+    if entry.chat_template_kwargs.get('enable_thinking'):
+        payload['think'] = True
+    return payload

@@ -44,9 +44,10 @@ def configure(tmp_path, *entries):
 
 
 class FakeResponse:
-    def __init__(self, status_code, content=None):
+    def __init__(self, status_code, content=None, text=''):
         self.status_code = status_code
         self._content = content
+        self.text = text
 
     def json(self):
         if self._content is None:
@@ -185,10 +186,37 @@ def test_the_openai_payload_uses_the_entry_budget_and_thinking_rules(tmp_path):
     assert payload['messages'] == [{'role': 'user', 'content': 'Hello'}]
     assert payload['temperature'] == 0.3
     assert payload['max_tokens'] == 777
-    assert payload['think'] is False
+    assert 'think' not in payload
     assert 'max_input_tokens' not in payload
     assert 'chat_template_kwargs' not in payload
     assert session.calls[0][1]['headers']['Authorization'] == 'Bearer fake-key-01'
+
+
+def test_think_is_only_sent_when_thinking_is_enabled(tmp_path):
+    configure(tmp_path, {**ENTRY, 'chat_template_kwargs': {'enable_thinking': True}})
+    session = FakeSession([FakeResponse(200, 'answer')])
+
+    assert remote_entries.chat(
+        'translation',
+        [{'role': 'user', 'content': 'Hi'}],
+        names=['nvidia-01'],
+        session=session,
+    ) == 'answer'
+
+    assert session.calls[0][1]['json']['think'] is True
+
+
+def test_a_400_names_the_endpoint_complaint(tmp_path):
+    configure(tmp_path, ENTRY)
+
+    with pytest.raises(remote_entries.RemoteEntryError, match='Unsupported parameter') as error:
+        remote_entries.chat(
+            'translation',
+            [{'role': 'user', 'content': 'Hi'}],
+            names=['nvidia-01'],
+            session=FakeSession([FakeResponse(400, text='Unsupported parameter')]),
+        )
+    assert 'nvidia-01' in str(error.value)
 
 
 def test_a_429_moves_only_that_call_to_the_next_entry(tmp_path):
