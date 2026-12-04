@@ -22,6 +22,14 @@ python-docx==1.1.2
 sacrebleu==2.4.3
 # Local multilingual named-entity extraction used by Stage 0 Prepare.
 gliner==0.2.28
+
+# Pinned, not floating: 0.2.3 regenerated its protobuf bindings against
+# protobuf 5 (``runtime_version``), which protobuf 4 has not got — and
+# protobuf cannot go to 5 because unbabel-comet below caps it at <5.0.0.
+# The floating 0.2.3 broke Prepare with "cannot import name
+# 'runtime_version'" the moment the GLiNER tokenizer converted slow->fast.
+# 0.2.2 is the newest build whose bindings still import under protobuf 4.
+sentencepiece==0.2.2
 # Prepare also clusters recurring source variants before target renderings are proposed.
 sentence-transformers==5.7.0
 rapidfuzz==3.9.7
