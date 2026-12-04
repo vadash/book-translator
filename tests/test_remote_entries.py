@@ -4,6 +4,7 @@ R7 failover. Every model call uses a fake session, so these tests stay offline.
 
 import json
 import os
+import sqlite3
 
 import pytest
 
@@ -350,3 +351,78 @@ def test_an_unmapped_role_still_calls_ollama(tmp_path, monkeypatch):
     assert (text, warning) == ('local answer', None)
     assert calls[0][0] == 'http://localhost:11434/api/generate'
     assert calls[0][1]['json']['model'] == 'local-model'
+
+
+def _app_with_draft(tmp_path, monkeypatch):
+    """A refine-able translation row, with the model call stubbed out."""
+    database_path = tmp_path / 'translations.db'
+    monkeypatch.setattr(translator, 'DB_PATH', str(database_path))
+    translator.init_db()
+    with sqlite3.connect(database_path) as conn:
+        cursor = conn.execute(
+            '''INSERT INTO translations
+               (filename, source_lang, target_lang, model, status,
+                original_chunks, draft_chunks)
+               VALUES (?, ?, ?, ?, ?, ?, ?)''',
+            ('book.txt', 'english', 'russian', 'local-model', 'stage1_completed',
+             json.dumps(['Hello.']), json.dumps(['Привет.'])),
+        )
+        translation_id = cursor.lastrowid
+
+    class StubTranslator:
+        def __init__(self, *args, **kwargs):
+            self.model_name = kwargs.get('model_name', 'local-model')
+            self.verifier_model = kwargs.get('verifier_model') or self.model_name
+
+        def translate_stage2(self, *args, **kwargs):
+            yield {'progress': 100, 'stage': 'completed'}
+
+    monkeypatch.setattr(translator, 'BookTranslator', StubTranslator)
+
+    class AvailableOllama:
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(translator.requests, 'get', lambda *a, **k: AvailableOllama())
+    translator.app.config.update(TESTING=True)
+    translator.ACTIVE_RUNS.clear()
+    return translator.app.test_client(), translation_id
+
+
+def test_a_new_run_gets_a_retired_entry_back(tmp_path, monkeypatch):
+    """R7: a 401/403 retires an entry for its run, not for the server process."""
+    configure(tmp_path, ENTRY, SECOND)
+    client, translation_id = _app_with_draft(tmp_path, monkeypatch)
+    with pytest.raises(remote_entries.RemoteEntryError):
+        remote_entries.chat(
+            'refinement', [{'role': 'user', 'content': 'Hi'}],
+            names=['nvidia-01', 'nvidia-02'],
+            session=FakeSession([FakeResponse(401), FakeResponse(503)]),
+        )
+
+    response = client.post(f'/refine/{translation_id}', json={'model': 'local-model'})
+    assert response.status_code == 200
+    response.get_data()
+
+    session = FakeSession([FakeResponse(200, 'ok')])
+    assert remote_entries.chat(
+        'refinement', [{'role': 'user', 'content': 'Hi'}],
+        names=['nvidia-01', 'nvidia-02'], session=session,
+    ) == 'ok'
+    assert [url for url, _ in session.calls] == [ENTRY['url']]
+
+
+def test_the_smallest_input_budget_in_a_role_set_sizes_the_chunks(tmp_path, monkeypatch):
+    """R9: max_input_tokens bounds what one chunk may send, ~4 chars per token."""
+    database_path = str(tmp_path / 'translations.db')
+    monkeypatch.setattr(translator, 'DB_PATH', database_path)
+    translator.init_db()
+    configure(tmp_path, ENTRY, {**SECOND, 'max_input_tokens': 100})
+    remote_entries.set_role_set(
+        database_path, 'translation', ['nvidia-01', 'nvidia-02'],
+    )
+
+    instance = translator.BookTranslator(model_name='local-model')
+    chunks = instance.split_into_chunks('\n\n'.join(['a' * 300] * 3))
+
+    assert [len(chunk) for chunk in chunks] == [300, 300, 300]

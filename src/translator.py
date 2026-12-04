@@ -251,6 +251,9 @@ def _sse_from_progress_queue(translation_id: int) -> Iterator[str]:
 def _start_detached_job(translation_id: int, updates: Iterator[Dict]) -> None:
     """Run a stage generator in a daemon thread; SSE clients only observe it."""
 
+    # R7: 401/403 retirement lasts for one run, and every job starts here.
+    remote_entries.reset_health()
+
     def runner():
         try:
             for update in updates:
@@ -632,6 +635,16 @@ class BookTranslator(QualityTests):
         self._remote_names = (
             remote_entries.role_set(DB_PATH, role) if remote_entries.entries() else []
         )
+        if self._remote_names:
+            # R9: a chunk plus its prompt must fit the smallest input budget in
+            # the role's set. ~4 characters per token.
+            entries = remote_entries.entries()
+            budgets = [
+                entries[name].max_input_tokens
+                for name in self._remote_names if name in entries
+            ]
+            if budgets:
+                self.chunk_size = min(self.chunk_size, min(budgets) * 4)
 
         # Note: Ollama should be running separately
         # Don't try to start it automatically
@@ -2285,16 +2298,19 @@ class BookTranslator(QualityTests):
             translation_time = time.time() - start_time
             monitor.record_translation_attempt(success, translation_time)
 
+    def _call_remote(self, prompt: str, read_timeout: int = 300) -> Optional[str]:
+        return remote_entries.chat(
+            self.role,
+            [{'role': 'user', 'content': prompt}],
+            names=self._remote_names,
+            read_timeout=read_timeout,
+        )
+
     def _call_model(
         self, prompt: str, temperature: float = 0.2, read_timeout: int = 180,
     ) -> Optional[str]:
         if self._remote_names:
-            return remote_entries.chat(
-                self.role,
-                [{'role': 'user', 'content': prompt}],
-                names=self._remote_names,
-                read_timeout=read_timeout,
-            )
+            return self._call_remote(prompt, read_timeout=read_timeout)
         try:
             # This path covers Prepare, refinement, and model-based quality
             # checks.  Mark only a model that is about to reach Ollama active.
@@ -2550,11 +2566,7 @@ class BookTranslator(QualityTests):
             temperature = 0.6
 
         if self._remote_names:
-            translated = remote_entries.chat(
-                self.role,
-                [{'role': 'user', 'content': prompt}],
-                names=self._remote_names,
-            )
+            translated = self._call_remote(prompt)
             if translated:
                 return translated, None
             return text, 'Model returned no output — kept the original text untranslated for this chunk.'
