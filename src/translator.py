@@ -93,6 +93,7 @@ for folder in [UPLOAD_FOLDER, TRANSLATIONS_FOLDER, STATIC_FOLDER, LOG_FOLDER]:
 from translation_cache import TranslationCache  # noqa: E402
 from terminology import GlossaryTerm, TerminologyManager  # noqa: E402,F401
 import shared_glossary  # noqa: E402
+import remote_entries  # noqa: E402
 
 cache = TranslationCache(CACHE_DB_PATH)
 
@@ -467,6 +468,7 @@ def init_db():
             );
         ''')
         conn.executescript(shared_glossary.SCHEMA)
+        conn.executescript(remote_entries.SCHEMA)
 
         # translations existed before source_format/translated_chapters/book_title/book_author
         # were added — CREATE TABLE IF NOT EXISTS won't retrofit columns onto an existing table.
@@ -517,6 +519,7 @@ def init_db():
             )
 
 init_db()
+remote_entries.configure(str(Path(__file__).resolve().parents[1] / '.env'), DB_PATH)
 
 
 def save_chunk_review(
@@ -603,8 +606,10 @@ class BookTranslator(QualityTests):
         model_name: str = "llama3.3:70b-instruct-q2_K",
         chunk_size: int = 1200,
         verifier_model: Optional[str] = None,
+        role: str = "translation",
     ):
         self.model_name = model_name
+        self.role = role
         # Who rules on whether a Stage 2 patch is an improvement. Defaults to
         # this same model, which is the arrangement that made the refinement
         # pass a no-op: a model grading its own edit is not a check, and the
@@ -622,6 +627,11 @@ class BookTranslator(QualityTests):
         ))
         self.terminology = TerminologyManager()
         self._verifier: Optional['BookTranslator'] = None
+        # Read once per job so a Settings change applies to the next run while
+        # this run keeps a stable pick. With no entries the role stays local.
+        self._remote_names = (
+            remote_entries.role_set(DB_PATH, role) if remote_entries.entries() else []
+        )
 
         # Note: Ollama should be running separately
         # Don't try to start it automatically
@@ -631,13 +641,25 @@ class BookTranslator(QualityTests):
         """The translator that runs the Stage 2 verdict, built on first use.
 
         Returns ``self`` when no separate verifier was chosen, so nothing is
-        constructed for a run that does not need it.
+        constructed for a run that does not need it. A remote verifier set
+        still gets its own helper even when the local model name matches.
         """
-        if self.verifier_model == self.model_name:
+        if self.role == 'verifier':
+            return self
+        verifier_remote = (
+            remote_entries.role_set(DB_PATH, 'verifier')
+            if remote_entries.entries() else []
+        )
+        if (
+            self.verifier_model == self.model_name
+            and not verifier_remote
+            and not self._remote_names
+        ):
             return self
         if self._verifier is None:
             self._verifier = BookTranslator(
                 model_name=self.verifier_model, chunk_size=self.chunk_size,
+                role='verifier',
             )
         return self._verifier
 
@@ -1947,7 +1969,7 @@ class BookTranslator(QualityTests):
                 translation_id, total_chunks, genre, self.model_name,
                 self.verifier_model, mode,
             )
-            if mode == 'auto' and self.verifier_model == self.model_name:
+            if mode == 'auto' and self.verifier is self:
                 logger.translation_logger.warning(
                     "Stage 2 verifier is the reviewing model (%s) — it will be "
                     "grading its own edits, and its A/B verdict tends to follow "
@@ -2266,6 +2288,13 @@ class BookTranslator(QualityTests):
     def _call_model(
         self, prompt: str, temperature: float = 0.2, read_timeout: int = 180,
     ) -> Optional[str]:
+        if self._remote_names:
+            return remote_entries.chat(
+                self.role,
+                [{'role': 'user', 'content': prompt}],
+                names=self._remote_names,
+                read_timeout=read_timeout,
+            )
         try:
             # This path covers Prepare, refinement, and model-based quality
             # checks.  Mark only a model that is about to reach Ollama active.
@@ -2519,6 +2548,16 @@ class BookTranslator(QualityTests):
                 previous_chunk, genre, terminology_context,
             )
             temperature = 0.6
+
+        if self._remote_names:
+            translated = remote_entries.chat(
+                self.role,
+                [{'role': 'user', 'content': prompt}],
+                names=self._remote_names,
+            )
+            if translated:
+                return translated, None
+            return text, 'Model returned no output — kept the original text untranslated for this chunk.'
 
         logger.api_logger.debug(f"Stage 1 prompt ({self.model_name}):\n{prompt}")
         payload = self._ollama_payload(prompt, temperature=temperature)
@@ -5000,7 +5039,7 @@ def generate_review_chunk_alternatives(translation_id, chunk_index):
     current = final_chunks[chunk_index] if chunk_index < len(final_chunks) else ''
     draft = draft_chunks[chunk_index] if chunk_index < len(draft_chunks) else ''
     previous = final_chunks[chunk_index - 1] if chunk_index > 0 else ''
-    translator = BookTranslator(model_name=candidate_model)
+    translator = BookTranslator(model_name=candidate_model, role='translation')
     translator.terminology = terminology
     context = terminology.prompt_context(source)
     temperatures = (
@@ -5059,7 +5098,7 @@ def generate_review_chunk_alternatives(translation_id, chunk_index):
 
     recommended_id = judge_reason = judge_error = None
     if judge_model:
-        judge = BookTranslator(model_name=judge_model)
+        judge = BookTranslator(model_name=judge_model, role='judge')
         best, judge_reason, judge_error = judge.judge_translation_candidates(
             source,
             [option['text'] for option in options],
@@ -5367,7 +5406,7 @@ def prepare():
             + (f"model: {model_name}" if entity_model_name == model_name
                else f"entities: {entity_model_name}, rendering: {model_name}")
         )
-        translator = BookTranslator(model_name=model_name)
+        translator = BookTranslator(model_name=model_name, role='glossary-prep')
         prepare_id = f"prepare-{uuid.uuid4().hex[:8]}"
 
         def emit_prepare_stage(stage, frac, message=None, **extra):
@@ -5411,7 +5450,7 @@ def prepare():
                 )
                 resolver = (
                     translator if entity_model_name == model_name
-                    else BookTranslator(model_name=entity_model_name)
+                    else BookTranslator(model_name=entity_model_name, role='glossary-prep')
                 )
                 run_pause_checkpoint(prepare_id)
                 emit_prepare_stage('adjudicating', 0.0,
@@ -5623,7 +5662,7 @@ def translate():
             if shared:
                 shared_glossary.store(conn, shared, terminology.terms, local_sources)
 
-        translator = BookTranslator(model_name=model_name)
+        translator = BookTranslator(model_name=model_name, role='translation')
 
         # Work runs in a daemon thread. The SSE response only observes the
         # progress queue — closing the browser no longer kills the overnight run.
@@ -5745,7 +5784,7 @@ def resume_translation(translation_id):
         )
         for r in term_rows
     ])
-    translator = BookTranslator(model_name=row['model'])
+    translator = BookTranslator(model_name=row['model'], role='translation')
 
     _clear_progress_queue(translation_id)
     _emit_progress(translation_id, {
@@ -5907,6 +5946,7 @@ def refine(translation_id):
 
     translator = BookTranslator(
         model_name=refine_model, verifier_model=verifier_model or None,
+        role='refinement',
     )
 
     _emit_progress(translation_id, {
@@ -6274,7 +6314,7 @@ def evaluate(translation_id, test_name):
             'TranslateGemma is translation-only and cannot score a translation. '
             'Pick a general instruct model as the judge model for this test.'
         )}), 400
-    translator = BookTranslator(model_name=evaluator_model)
+    translator = BookTranslator(model_name=evaluator_model, role='judge')
     original_chunks = json.loads(row['original_chunks']) if row['original_chunks'] else []
     draft_chunks = json.loads(row['draft_chunks']) if row['draft_chunks'] else []
     # Refinements produced before final_chunks existed have only the joined
