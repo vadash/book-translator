@@ -408,6 +408,40 @@ def test_rendering_batches_overlap_without_changing_the_result():
     assert by_source['Dursley'] == 'ИЗ ПЕРВОГО БАТЧА'
 
 
+def test_remote_rendering_batches_run_one_at_a_time():
+    """One shared proxy refuses concurrent bursts with ProxyError, so a
+    remote role must not overlap rendering batches the way local Ollama
+    does. Same rig as the overlap test, with a remote name set."""
+    import threading
+
+    translator = BookTranslator.__new__(BookTranslator)
+    translator._remote_names = ['nvidia-01']
+    text = 'Grunnings, Privet Drive, Dursley, Dudley, Potters, Surrey, Hogwarts, Fenwick.'
+    candidates = [
+        {'surface': name, 'count': 3, 'kind': 'other', 'evidence': [], 'variants': []}
+        for name in ('Grunnings', 'Privet Drive', 'Dursley', 'Dudley',
+                     'Potters', 'Surrey', 'Hogwarts', 'Fenwick')
+    ]
+    in_flight, peak = set(), []
+    lock = threading.Lock()
+
+    def fake_call(prompt, temperature=0.2, read_timeout=0):
+        with lock:
+            in_flight.add(prompt)
+            peak.append(len(in_flight))
+        with lock:
+            in_flight.discard(prompt)
+        return '[]'
+
+    translator._call_model = fake_call
+    translator.PREPARE_BATCH_TERMS = 4
+    translator.propose_proper_noun_records(
+        text, 'en', 'ru', 'fiction', candidates=candidates,
+    )
+
+    assert max(peak) == 1, 'remote batches overlapped'
+
+
 def test_an_answer_without_the_brackets_is_still_an_answer():
     """A model that writes the objects one after another, with no array
     around them, has answered correctly. Reading only the bracketed form

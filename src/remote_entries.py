@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import stat
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -25,6 +26,12 @@ SCHEMA = '''
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
 DEFAULT_MAX_INPUT_TOKENS = 128000
+# A shared proxy that refuses a burst answers with ProxyError/Timeout, not a
+# denial: the same entry works a few seconds later. Each entry is retried
+# this many times with a doubling delay before the run fails over to the
+# next one. Statuses fail over at once — a 4xx/5xx is an answer, not a flake.
+RETRY_ATTEMPTS = 3
+RETRY_BASE_DELAY = 5.0
 
 
 class RemoteEntryError(RuntimeError):
@@ -177,6 +184,41 @@ def set_role_set(db_path: str, role: str, names: Sequence[str]) -> None:
         )
 
 
+def _post(entry: Entry, messages: List[Dict], read_timeout: int, session) -> requests.Response:
+    """POST to one entry, retrying connection-level failures in place.
+
+    ProxyError and Timeout mean the request never got an answer — the same
+    entry works a few seconds later — so they wait out a doubling delay and
+    try again. Anything else, including HTTP statuses, is for chat() to
+    fail over on: those are answers, not flakes.
+    """
+    delay = RETRY_BASE_DELAY
+    for attempt in range(RETRY_ATTEMPTS):
+        try:
+            return session.post(
+                entry.url,
+                json=_payload(entry, messages),
+                headers={
+                    'Authorization': f'Bearer {entry.key}',
+                    'Content-Type': 'application/json',
+                },
+                timeout=(30, read_timeout),
+            )
+        # ProxyError subclasses ConnectionError; named here so the next
+        # reader sees the failure this was written for.
+        except (requests.exceptions.ProxyError,
+                requests.exceptions.ConnectionError,
+                requests.exceptions.Timeout) as error:
+            if attempt == RETRY_ATTEMPTS - 1:
+                raise
+            logger.api_logger.warning(
+                'Remote entry %s: %s, retrying in %.0fs (attempt %d/%d)',
+                entry.name, type(error).__name__, delay, attempt + 1, RETRY_ATTEMPTS,
+            )
+            time.sleep(delay)
+            delay *= 2
+
+
 def chat(
     role: str,
     messages: List[Dict],
@@ -203,15 +245,7 @@ def chat(
         if name in tracker.retired:
             continue
         try:
-            response = session.post(
-                entry.url,
-                json=_payload(entry, messages),
-                headers={
-                    'Authorization': f'Bearer {entry.key}',
-                    'Content-Type': 'application/json',
-                },
-                timeout=(30, read_timeout),
-            )
+            response = _post(entry, messages, read_timeout, session)
         except requests.exceptions.RequestException as error:
             failures.append(f'{name}: {type(error).__name__}')
             continue

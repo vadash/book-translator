@@ -1451,7 +1451,11 @@ class BookTranslator(QualityTests):
             candidates[start:start + self.PREPARE_BATCH_TERMS]
             for start in range(0, len(candidates), self.PREPARE_BATCH_TERMS)
         ] or [[]]
-        workers = min(self.PREPARE_CONCURRENCY, len(batches))
+        # Remote endpoints sit behind one shared proxy that answers concurrent
+        # bursts with ProxyError, so a remote role renders one batch at a time;
+        # local Ollama keeps the pool. getattr: unit-built instances (__new__)
+        # never ran __init__ and have no _remote_names.
+        workers = 1 if getattr(self, '_remote_names', None) else min(self.PREPARE_CONCURRENCY, len(batches))
         logger.translation_logger.info(
             f"Stage 0: rendering {len(candidates)} candidate(s) into "
             f"{LANG_NAMES.get(target_lang, target_lang)} in {len(batches)} batch(es)"
@@ -1472,8 +1476,10 @@ class BookTranslator(QualityTests):
         # Nothing in a batch depends on another batch's answer: each is its own
         # list of terms with its own quoted context. So the calls overlap —
         # which is essentially all of Stage 0's wall clock on a book, fifteen
-        # sequential calls to a large local model. map() submits them all and
-        # still yields in batch order, so the merge below sees exactly the
+        # sequential calls to a large local model — except for a remote role,
+        # whose workers choice above is already 1: one shared proxy refuses
+        # bursts, so overlap would only buy ProxyErrors.
+        # map() still yields in batch order, so the merge below sees exactly the
         # sequence it always saw: same prompts, same sampling, same order, and
         # the same line in the log as each batch's turn comes up.
         with ThreadPoolExecutor(max_workers=workers) as pool:

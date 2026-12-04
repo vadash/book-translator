@@ -265,8 +265,10 @@ def test_a_401_or_403_retires_the_entry_for_the_run(tmp_path, status):
     assert [url for url, _ in second.calls] == [SECOND['url']]
 
 
-def test_a_timeout_moves_to_the_next_entry(tmp_path):
+def test_a_timeout_retries_the_same_entry_before_failing_over(tmp_path, monkeypatch):
     configure(tmp_path, ENTRY, SECOND)
+    slept = []
+    monkeypatch.setattr(remote_entries.time, 'sleep', slept.append)
     session = FakeSession([remote_entries.requests.exceptions.Timeout(), FakeResponse(200, 'ok')])
 
     assert remote_entries.chat(
@@ -274,7 +276,24 @@ def test_a_timeout_moves_to_the_next_entry(tmp_path):
         names=['nvidia-01', 'nvidia-02'], session=session,
     ) == 'ok'
 
-    assert [url for url, _ in session.calls] == [ENTRY['url'], SECOND['url']]
+    assert [url for url, _ in session.calls] == [ENTRY['url'], ENTRY['url']]
+    assert slept == [remote_entries.RETRY_BASE_DELAY]
+
+
+def test_persistent_proxy_errors_exhaust_retries_then_fail_over(tmp_path, monkeypatch):
+    configure(tmp_path, ENTRY, SECOND)
+    monkeypatch.setattr(remote_entries.time, 'sleep', lambda seconds: None)
+    failures = [remote_entries.requests.exceptions.ProxyError('boom')]
+    session = FakeSession(failures * remote_entries.RETRY_ATTEMPTS + [FakeResponse(200, 'ok')])
+
+    assert remote_entries.chat(
+        'translation', [{'role': 'user', 'content': 'Hi'}],
+        names=['nvidia-01', 'nvidia-02'], session=session,
+    ) == 'ok'
+
+    assert [url for url, _ in session.calls] == (
+        [ENTRY['url']] * remote_entries.RETRY_ATTEMPTS + [SECOND['url']]
+    )
 
 
 def test_exhausting_a_role_set_fails_loudly_with_role_and_entries(tmp_path):
