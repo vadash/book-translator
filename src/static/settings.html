@@ -29,9 +29,18 @@
         .footer-note { margin-top:52px; padding-top:22px; border-top:1px solid var(--line); color:var(--faint); font-size:.70rem; line-height:1.6; }.footer-note strong { display:block; margin-bottom:10px; color:inherit; font-weight:400; }.footer-note p + p { margin-top:0; }.footer-note a { color:var(--muted); text-decoration:none; }.footer-note a:hover { text-decoration:underline; }
         .neural-list { margin-top:18px; border-top:1px solid var(--line); }.neural-row { display:flex; flex-direction:column; gap:5px; padding:15px 0; border-bottom:1px solid var(--line); }.neural-row:last-child { border-bottom:none; }.neural-name { font-size:.92rem; font-weight:700; }.neural-role { margin-top:4px; color:var(--muted); font-size:.8rem; line-height:1.45; }.neural-role code { padding:1px 5px; border-radius:4px; background:var(--soft); font-size:.95em; }.neural-role a { color:var(--accent); text-decoration:none; }.neural-role a:hover { text-decoration:underline; }.neural-kind { order:-1; color:var(--faint); font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
         .settings-columns { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:22px; align-items:start; }.settings-columns .card { min-width:0; }.settings-stack { min-width:0; }.settings-stack .card + .card { margin-top:22px; }.frontier-model { margin-top:8px; color:var(--ink); font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace; font-size:.8rem; }.key-availability { margin-top:7px; color:var(--accent); font-size:.78rem; line-height:1.5; }
-        .remote-line { display:flex; align-items:center; gap:8px; margin-top:9px; }
-        .remote-line label { flex:none; color:var(--faint); font-size:.7rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
-        .remote-line input { flex:1; min-width:0; width:auto; margin-top:0; padding:6px 8px; border:1px solid var(--line); border-radius:5px; background:var(--paper); color:var(--ink); font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace; font-size:.78rem; }
+        .remote-picker { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:9px; }
+        .remote-picker > label { flex:none; color:var(--faint); font-size:.7rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+        .remote-chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
+        .remote-empty { color:var(--faint); font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace; font-size:.78rem; }
+        .remote-chip { display:inline-flex; align-items:center; gap:2px; padding:3px 4px 3px 8px; border:1px solid var(--line); border-radius:20px; background:var(--soft); color:var(--ink); font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace; font-size:.76rem; }
+        .remote-chip .chip-pos { color:var(--faint); font-size:.7rem; font-weight:700; }
+        .remote-chip button { border:0; background:none; padding:1px 5px; color:var(--muted); font:inherit; font-size:.78rem; line-height:1; cursor:pointer; border-radius:4px; }
+        .remote-chip button:hover { color:var(--accent); background:none; }
+        .remote-chip button:disabled { color:var(--faint); cursor:default; }
+        .remote-add { width:auto; min-width:0; flex:none; margin-top:0; padding:5px 6px; border:1px solid var(--line); border-radius:5px; background:var(--paper); color:var(--ink); font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace; font-size:.78rem; cursor:pointer; }
+        .remote-clear { border:0; background:none; padding:0; color:var(--muted); font-size:.74rem; cursor:pointer; }
+        .remote-clear:hover { color:var(--accent); text-decoration:underline; }
         @media (max-width:980px) { .settings-columns { grid-template-columns:1fr; } }
         @media (max-width:1180px) { .container { padding:0 16px 32px; } }
         @media (max-width:640px) { .app-topbar { align-items:flex-start; flex-direction:column; gap:12px; }.local-status { flex-wrap:wrap; }.card { padding:20px; } }
@@ -59,15 +68,14 @@
             <section class="card">
                 <p>Tolmach loads these lists automatically from your local Ollama server.<br>To add a model, pull it in <a href="https://ollama.com" target="_blank" rel="noopener noreferrer">Ollama</a> and reload this page; Tolmach will add it to the lists. A separate model choice is saved for each role.</p>
                 <p>A stack that personally produced good results for the author: Glossary preparation <code>gemma4:31b-cloud</code> (32.7B), Translation <code>translategemma:27b</code> (27.4B), Refinement <code>gemma4:31b-cloud</code> (32.7B), Verifier and Judge <code>mistral-large-4:cloud</code> (cloud open-source models).</p>
-                <p><strong>Remote set</strong> is optional. List entry names from <code>.env</code> in failover order, separated by commas. The first healthy entry answers; an empty set keeps the local model. These choices are saved on the server and override any browser setting.</p>
-                <div class="form-group"><label class="role-heading" for="generalInstructModel">Glossary preparation</label><select id="generalInstructModel" disabled><option>Loading models…</option></select><p class="hint">Runs during Prepare: reads the source and builds the proposed glossary. Choose a small, fast general instruct model because Prepare makes many short calls. If only one general instruct model is installed, or your computer cannot run several models, you may reuse it for Refinement and Judge; separate models make later checks more independent. A weak choice creates more missing or incorrect suggestions, so you spend more time reviewing before Start.</p><div class="remote-line"><label for="generalInstructRemote">Remote set</label><input id="generalInstructRemote" data-role="glossary-prep" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
-                <div class="form-group"><label class="role-heading" for="translationModel">Translation</label><select id="translationModel" disabled><option>Loading models…</option></select><p class="hint" id="translationHint">Runs during the Start stage and produces the first draft — the single biggest factor in the final result. TranslateGemma is built only for translation and has its own native prompt format, which Tolmach uses here; do not select it for any other role. TranslateGemma comes in 4B, 12B, and 27B: for book translation, choose 12B or 27B and avoid the smallest 4B. Other model families — even those specialised for translation — may require code changes to support their prompt templates. If you use a general model instead, choose a different model for Judge.</p><div class="remote-line"><label for="translationRemote">Remote set</label><input id="translationRemote" data-role="translation" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
-                <div class="form-group"><label class="role-heading" for="refinementModel">Refinement</label><select id="refinementModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Continue stage after the first draft and rewrites it. Its accepted edits become the final text, so choose a capable general instruct model with strong editing and instruction-following ability. It may share the general instruct model used for Glossary preparation and Judge when hardware or installed-model limits require reuse, but Verifier must still be different. A weak choice either changes too little or replaces good wording with worse text.</p><div class="remote-line"><label for="refinementRemote">Remote set</label><input id="refinementRemote" data-role="refinement" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
-                <div class="form-group"><label class="role-heading" for="verifierModel">Verifier</label><select id="verifierModel" disabled><option>Loading models…</option></select><p class="hint" id="verifierHint">Runs during the Verify stage after Refinement and accepts or rejects every proposed edit before it is kept. Choose a model different from Refinement, ideally with more parameters than the Refinement model. A weak or self-reviewing verifier may follow A/B position instead of the source; Tolmach detects that pattern and retries once without ordered versions.</p><div class="remote-line"><label for="verifierRemote">Remote set</label><input id="verifierRemote" data-role="verifier" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
+                <p><strong>Remote set</strong> is optional. Pick entry names from <code>.env</code> with + Add; the chips run left to right in failover order and the arrow keys reorder them. The first healthy entry answers; an empty set keeps the local model. These choices are saved on the server and override any browser setting.</p>
+                <div class="form-group"><label class="role-heading" for="generalInstructModel">Glossary preparation</label><select id="generalInstructModel" disabled><option>Loading models…</option></select><p class="hint">Runs during Prepare: reads the source and builds the proposed glossary. Choose a small, fast general instruct model because Prepare makes many short calls. If only one general instruct model is installed, or your computer cannot run several models, you may reuse it for Refinement and Judge; separate models make later checks more independent. A weak choice creates more missing or incorrect suggestions, so you spend more time reviewing before Start.</p><div class="remote-picker" data-role="glossary-prep"><label for="generalInstructRemote">Remote set</label><div class="remote-chips" id="generalInstructChips"></div><select class="remote-add" id="generalInstructRemote"><option value="">+ Add…</option></select><button type="button" class="remote-clear" hidden>Clear</button></div></div>
+                <div class="form-group"><label class="role-heading" for="translationModel">Translation</label><select id="translationModel" disabled><option>Loading models…</option></select><p class="hint" id="translationHint">Runs during the Start stage and produces the first draft — the single biggest factor in the final result. TranslateGemma is built only for translation and has its own native prompt format, which Tolmach uses here; do not select it for any other role. TranslateGemma comes in 4B, 12B, and 27B: for book translation, choose 12B or 27B and avoid the smallest 4B. Other model families — even those specialised for translation — may require code changes to support their prompt templates. If you use a general model instead, choose a different model for Judge.</p><div class="remote-picker" data-role="translation"><label for="translationRemote">Remote set</label><div class="remote-chips" id="translationChips"></div><select class="remote-add" id="translationRemote"><option value="">+ Add…</option></select><button type="button" class="remote-clear" hidden>Clear</button></div></div>
+                <div class="form-group"><label class="role-heading" for="refinementModel">Refinement</label><select id="refinementModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Continue stage after the first draft and rewrites it. Its accepted edits become the final text, so choose a capable general instruct model with strong editing and instruction-following ability. It may share the general instruct model used for Glossary preparation and Judge when hardware or installed-model limits require reuse, but Verifier must still be different. A weak choice either changes too little or replaces good wording with worse text.</p><div class="remote-picker" data-role="refinement"><label for="refinementRemote">Remote set</label><div class="remote-chips" id="refinementChips"></div><select class="remote-add" id="refinementRemote"><option value="">+ Add…</option></select><button type="button" class="remote-clear" hidden>Clear</button></div></div>
+                <div class="form-group"><label class="role-heading" for="verifierModel">Verifier</label><select id="verifierModel" disabled><option>Loading models…</option></select><p class="hint" id="verifierHint">Runs during the Verify stage after Refinement and accepts or rejects every proposed edit before it is kept. Choose a model different from Refinement, ideally with more parameters than the Refinement model. A weak or self-reviewing verifier may follow A/B position instead of the source; Tolmach detects that pattern and retries once without ordered versions.</p><div class="remote-picker" data-role="verifier"><label for="verifierRemote">Remote set</label><div class="remote-chips" id="verifierChips"></div><select class="remote-add" id="verifierRemote"><option value="">+ Add…</option></select><button type="button" class="remote-clear" hidden>Clear</button></div></div>
                 <div class="form-group"><label class="role-heading" for="refinementMode">Refinement mode</label><select id="refinementMode"><option value="auto">Apply verified fixes automatically</option><option value="manual">Suggest only — I apply every fix myself</option><option value="skip">Skip refinement — the draft is final</option></select><p class="hint">What Continue does with the draft. <em>Apply verified fixes automatically</em> patches the errors Refinement reports and Verifier accepts. <em>Suggest only</em> still runs Refinement, but writes nothing into the text: every proposed fix waits in Review for you to apply, and Verifier is not used. <em>Skip refinement</em> calls no model and keeps the draft as the final text — the fastest option. Saved as soon as you change it.</p></div>
-                <div class="form-group"><label class="role-heading" for="judgeModel">Judge</label><select id="judgeModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Quality Check stage after the final translation is ready. It produces LLM scores and backtranslation diagnostics but does not edit the translation. Choose a capable general instruct model different from the Translation model, and never TranslateGemma because it is translation-only and uses its native translation prompt. It may share the general instruct model used for Glossary preparation or Refinement if necessary, as long as it remains different from Translation. A weak or near-identical Judge can miss errors and make the quality report unreliable.</p><div class="remote-line"><label for="judgeRemote">Remote set</label><input id="judgeRemote" data-role="judge" list="remoteEntryNames" autocomplete="off" spellcheck="false" placeholder="local model"></div></div>
+                <div class="form-group"><label class="role-heading" for="judgeModel">Judge</label><select id="judgeModel" disabled><option>Loading models…</option></select><p class="hint">Runs during the Quality Check stage after the final translation is ready. It produces LLM scores and backtranslation diagnostics but does not edit the translation. Choose a capable general instruct model different from the Translation model, and never TranslateGemma because it is translation-only and uses its native translation prompt. It may share the general instruct model used for Glossary preparation or Refinement if necessary, as long as it remains different from Translation. A weak or near-identical Judge can miss errors and make the quality report unreliable.</p><div class="remote-picker" data-role="judge"><label for="judgeRemote">Remote set</label><div class="remote-chips" id="judgeChips"></div><select class="remote-add" id="judgeRemote"><option value="">+ Add…</option></select><button type="button" class="remote-clear" hidden>Clear</button></div></div>
                 <div class="actions"><button type="button" class="save-action" id="saveSettings" disabled>Save setup</button><span class="saved" id="saveStatus" aria-live="polite"></span></div>
-                <datalist id="remoteEntryNames"></datalist>
             </section>
             <div class="settings-stack">
             <section class="card">
@@ -135,29 +143,112 @@
         const frontierKeyAvailability = document.getElementById('frontierKeyAvailability');
         const saveFrontier = document.getElementById('saveFrontier');
         const frontierSaveStatus = document.getElementById('frontierSaveStatus');
-        const remoteInputs = [...document.querySelectorAll('[data-role]')];
-        const remoteEntryNames = document.getElementById('remoteEntryNames');
+        const remotePickers = [...document.querySelectorAll('.remote-picker')];
+        // Failover order is the chip order, left to right. The Add dropdown
+        // only offers entries not already picked, so duplicates and unknown
+        // names cannot be saved; the PUT contract is unchanged.
+        const remoteState = {};
+        let remoteEntries = [];
+        remotePickers.forEach(picker => { remoteState[picker.dataset.role] = []; });
+        function renderRemotePicker(picker) {
+            const role = picker.dataset.role;
+            const names = remoteState[role] || [];
+            const chips = picker.querySelector('.remote-chips');
+            const add = picker.querySelector('.remote-add');
+            const clear = picker.querySelector('.remote-clear');
+            chips.replaceChildren();
+            if (!names.length) {
+                const empty = document.createElement('span');
+                empty.className = 'remote-empty';
+                empty.textContent = remoteEntries.length ? 'local model' : 'no remote entries';
+                chips.appendChild(empty);
+            }
+            names.forEach((name, index) => {
+                const chip = document.createElement('span');
+                chip.className = 'remote-chip';
+                const pos = document.createElement('span');
+                pos.className = 'chip-pos';
+                pos.textContent = `${index + 1}.`;
+                const label = document.createElement('span');
+                label.textContent = name;
+                const back = document.createElement('button');
+                back.type = 'button';
+                back.textContent = '‹';
+                back.title = 'Move earlier (higher failover priority)';
+                back.setAttribute('aria-label', `Move ${name} earlier`);
+                back.disabled = index === 0;
+                back.addEventListener('click', () => {
+                    [names[index - 1], names[index]] = [names[index], names[index - 1]];
+                    renderRemotePicker(picker);
+                });
+                const forward = document.createElement('button');
+                forward.type = 'button';
+                forward.textContent = '›';
+                forward.title = 'Move later (lower failover priority)';
+                forward.setAttribute('aria-label', `Move ${name} later`);
+                forward.disabled = index === names.length - 1;
+                forward.addEventListener('click', () => {
+                    [names[index + 1], names[index]] = [names[index], names[index + 1]];
+                    renderRemotePicker(picker);
+                });
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.textContent = '×';
+                remove.title = 'Remove from this role';
+                remove.setAttribute('aria-label', `Remove ${name}`);
+                remove.addEventListener('click', () => {
+                    names.splice(index, 1);
+                    renderRemotePicker(picker);
+                });
+                chip.append(pos, label, back, forward, remove);
+                chips.appendChild(chip);
+            });
+            const remaining = remoteEntries.filter(name => !names.includes(name));
+            add.replaceChildren();
+            const prompt = document.createElement('option');
+            prompt.value = '';
+            prompt.textContent = remoteEntries.length ? '+ Add…' : 'No entries';
+            add.appendChild(prompt);
+            remaining.forEach(name => {
+                const option = document.createElement('option');
+                option.value = name;
+                option.textContent = name;
+                add.appendChild(option);
+            });
+            add.disabled = !remaining.length;
+            clear.hidden = !names.length;
+        }
+        function renderRemotePickers() { remotePickers.forEach(renderRemotePicker); }
+        remotePickers.forEach(picker => {
+            const role = picker.dataset.role;
+            picker.querySelector('.remote-add').addEventListener('change', event => {
+                const name = event.target.value;
+                if (name && !remoteState[role].includes(name)) remoteState[role].push(name);
+                event.target.value = '';
+                renderRemotePicker(picker);
+            });
+            picker.querySelector('.remote-clear').addEventListener('click', () => {
+                remoteState[role] = [];
+                renderRemotePicker(picker);
+            });
+        });
         let modelsReady = false;
         let remoteReady = false;
         function updateSaveState() { save.disabled = !(modelsReady || remoteReady); }
-        const parseRemote = value => [...new Set(value.split(',').map(name => name.trim()).filter(Boolean))];
         async function loadRemoteSettings() {
+            renderRemotePickers();
             try {
                 const response = await fetch('/remote-settings', { cache: 'no-store' });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = await response.json();
-                const entries = Array.isArray(data.entries) ? data.entries : [];
+                remoteEntries = Array.isArray(data.entries) ? data.entries : [];
                 const roles = data.roles || {};
-                remoteEntryNames.replaceChildren(...entries.map(name => {
-                    const option = document.createElement('option');
-                    option.value = name;
-                    return option;
-                }));
-                remoteInputs.forEach(input => {
-                    const names = Array.isArray(roles[input.dataset.role]) ? roles[input.dataset.role] : [];
-                    input.value = names.join(', ');
+                remotePickers.forEach(picker => {
+                    const names = Array.isArray(roles[picker.dataset.role]) ? roles[picker.dataset.role] : [];
+                    remoteState[picker.dataset.role] = names.filter(name => remoteEntries.includes(name));
                 });
                 remoteReady = true;
+                renderRemotePickers();
                 updateSaveState();
             } catch (error) {
                 status.textContent = `Could not load remote entries: ${error.message}`;
@@ -228,8 +319,8 @@
                 return;
             }
             const roles = {};
-            remoteInputs.forEach(input => {
-                roles[input.dataset.role] = parseRemote(input.value);
+            remotePickers.forEach(picker => {
+                roles[picker.dataset.role] = [...remoteState[picker.dataset.role]];
             });
             save.disabled = true;
             try {
